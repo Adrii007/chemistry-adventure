@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Chemistry Adventure</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: linear-gradient(#0b1622, #16263a);
+    color: #eaf6ff;
+    font-family: "Trebuchet MS", Arial, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    padding: 16px;
+  }
+  h1 { margin: 8px 0; font-size: 26px; text-shadow: 0 0 8px #36e2ff; }
+  #wrap { position: relative; }
+  canvas {
+    background: #0e1f33;
+    border: 4px solid #36e2ff;
+    border-radius: 8px;
+    box-shadow: 0 0 30px rgba(54,226,255,0.35);
+    display: block;
+  }
+  #hud {
+    display: flex;
+    gap: 24px;
+    margin: 10px 0;
+    font-size: 16px;
+    background: rgba(255,255,255,0.05);
+    padding: 8px 16px;
+    border-radius: 8px;
+  }
+  #hud span { color: #7fffd4; font-weight: bold; }
+  #help {
+    font-size: 13px;
+    opacity: 0.75;
+    margin-top: 4px;
+    text-align: center;
+  }
+  #overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(5,12,20,0.92);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+  }
+  #overlay.show { display: flex; }
+  #panel {
+    width: 86%;
+    max-width: 560px;
+    background: #122436;
+    border: 2px solid #36e2ff;
+    border-radius: 10px;
+    padding: 22px;
+    text-align: center;
+  }
+  #panel h2 { margin-top: 0; color: #ffd166; }
+  #question { font-size: 17px; margin-bottom: 16px; line-height: 1.4; }
+  #choices { display: grid; gap: 10px; }
+  .choice-btn {
+    background: #1d3a52;
+    border: 2px solid #2c6e8c;
+    color: #eaf6ff;
+    padding: 10px 14px;
+    border-radius: 8px;
+    font-size: 15px;
+    cursor: pointer;
+    transition: 0.15s;
+  }
+  .choice-btn:hover { background: #2c6e8c; }
+  .choice-btn.correct { background: #1f8a4c; border-color: #2bd66a; }
+  .choice-btn.wrong { background: #8a1f2b; border-color: #d62b3f; }
+  #feedback { margin-top: 12px; min-height: 22px; font-size: 14px; color: #ffd166; }
+  #continueBtn {
+    margin-top: 14px;
+    display: none;
+    background: #2bd66a;
+    border: none;
+    color: #06241a;
+    padding: 9px 22px;
+    font-weight: bold;
+    border-radius: 20px;
+    cursor: pointer;
+    font-size: 15px;
+  }
+  #banner {
+    position: absolute;
+    top: 10px; left: 0; right: 0;
+    text-align: center;
+    font-size: 14px;
+    color: #ffd166;
+    pointer-events: none;
+    text-shadow: 0 0 4px #000;
+  }
+  #mobileControls {
+    display: none;
+    margin-top: 10px;
+    gap: 10px;
+  }
+  #mobileControls button {
+    width: 64px; height: 56px;
+    font-size: 22px;
+    border-radius: 10px;
+    border: 2px solid #36e2ff;
+    background: #1d3a52;
+    color: #eaf6ff;
+  }
+  @media (max-width: 880px) {
+    #mobileControls { display: flex; }
+  }
+</style>
+</head>
+<body>
+  <h1>⚗️ Chemistry Adventure</h1>
+  <div id="hud">
+    <div>Level: <span id="hLevel">1</span>/3</div>
+    <div>Lives: <span id="hLives">3</span></div>
+    <div>Score: <span id="hScore">0</span></div>
+    <div>Elements: <span id="hElements">0</span></div>
+  </div>
+
+  <div id="wrap">
+    <canvas id="game" width="800" height="450"></canvas>
+    <div id="banner"></div>
+    <div id="overlay">
+      <div id="panel">
+        <h2 id="panelTitle">⚛️ Chemistry Question</h2>
+        <div id="question"></div>
+        <div id="choices"></div>
+        <div id="feedback"></div>
+        <button id="continueBtn">Continue ▶</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="help">Arrow keys / A-D to move · Space or ↑ to jump · Touch the glowing gates to answer questions</div>
+
+  <div id="mobileControls">
+    <button id="btnLeft">◀</button>
+    <button id="btnJump">⤒</button>
+    <button id="btnRight">▶</button>
+  </div>
+
+<script>
+(function(){
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  const GRAVITY = 0.7, MOVE_SPEED = 4, JUMP_VEL = -12, FRICTION = 0.8;
+
+  const hLevel = document.getElementById('hLevel');
+  const hLives = document.getElementById('hLives');
+  const hScore = document.getElementById('hScore');
+  const hElements = document.getElementById('hElements');
+  const banner = document.getElementById('banner');
+  const overlay = document.getElementById('overlay');
+  const panelTitle = document.getElementById('panelTitle');
+  const questionEl = document.getElementById('question');
+  const choicesEl = document.getElementById('choices');
+  const feedbackEl = document.getElementById('feedback');
+  const continueBtn = document.getElementById('continueBtn');
+
+  const QUESTION_BANK = {
+    1: [
+      { q: "What is the chemical symbol for Oxygen?", choices: ["O", "Ox", "Og", "On"], answer: 0 },
+      { q: "How many basic states of matter are there (solid, liquid, gas)?", choices: ["2", "3", "4", "5"], answer: 1 },
+      { q: "Water is made of hydrogen and...", choices: ["Helium", "Oxygen", "Nitrogen", "Carbon"], answer: 1 },
+      { q: "Which atomic particle has a negative charge?", choices: ["Proton", "Neutron", "Electron", "Nucleus"], answer: 2 },
+    ],
+    2: [
+      { q: "What is the chemical symbol for Sodium?", choices: ["So", "Sd", "Na", "S"], answer: 2 },
+      { q: "A mixture of water and salt is an example of a...", choices: ["Pure compound", "Element", "Homogeneous mixture", "Heterogeneous mixture"], answer: 2 },
+      { q: "The pH of an acidic substance is...", choices: ["Greater than 7", "Equal to 7", "Less than 7", "Negative"], answer: 2 },
+      { q: "Which gas do we need to breathe to live?", choices: ["Carbon dioxide", "Oxygen", "Nitrogen", "Hydrogen"], answer: 1 },
+      { q: "The atomic number indicates the number of...", choices: ["Neutrons", "Valence electrons", "Protons", "Isotopes"], answer: 2 },
+    ],
+    3: [
+      { q: "What is the chemical symbol for Iron?", choices: ["Hr", "Ir", "Fe", "He"], answer: 2 },
+      { q: "In the periodic table, elements are ordered by their...", choices: ["Color", "Atomic number", "Weight in grams", "Discovery date"], answer: 1 },
+      { q: "An exothermic reaction...", choices: ["Absorbs heat", "Releases heat", "Doesn't change temperature", "Only happens in solids"], answer: 1 },
+      { q: "Which type of bond shares electrons between atoms?", choices: ["Ionic bond", "Covalent bond", "Metallic bond", "Nuclear bond"], answer: 1 },
+      { q: "The symbol 'Au' stands for...", choices: ["Silver", "Aluminum", "Gold", "Argon"], answer: 2 },
+      { q: "Which of these is a chemical change (not physical)?", choices: ["Melting ice", "Cutting paper", "Iron rusting", "Evaporating water"], answer: 2 },
+    ],
+  };
+
+  function makeLevel(num){
+    const ground = H - 40;
+    if(num === 1){
+      return {
+        platforms: [
+          {x:0, y:ground, w:800, h:40},
+          {x:260, y:ground-90, w:120, h:18},
+          {x:480, y:ground-160, w:120, h:18},
+        ],
+        spawn: {x:30, y:ground-60},
+        collectibles: [
+          {x:300, y:ground-120, taken:false, symbol:"H"},
+          {x:520, y:ground-190, taken:false, symbol:"O"},
+        ],
+        gate: {x:730, y:ground-90, w:24, h:90, opened:false},
+        hazards: [],
+      };
+    }
+    if(num === 2){
+      return {
+        platforms: [
+          {x:0, y:ground, w:340, h:40},
+          {x:400, y:ground, w:400, h:40},
+          {x:180, y:ground-110, w:110, h:18},
+          {x:360, y:ground-180, w:110, h:18},
+          {x:560, y:ground-110, w:110, h:18},
+        ],
+        spawn: {x:30, y:ground-60},
+        collectibles: [
+          {x:215, y:ground-140, taken:false, symbol:"Na"},
+          {x:400, y:ground-210, taken:false, symbol:"Cl"},
+          {x:600, y:ground-140, taken:false, symbol:"Fe"},
+        ],
+        gate: {x:730, y:ground-90, w:24, h:90, opened:false},
+        hazards: [ {x:340, y:ground-20, w:60, h:20} ],
+      };
+    }
+    return {
+      platforms: [
+        {x:0, y:ground, w:240, h:40},
+        {x:300, y:ground, w:160, h:40},
+        {x:520, y:ground, w:280, h:40},
+        {x:90, y:ground-110, w:100, h:18},
+        {x:280, y:ground-190, w:100, h:18},
+        {x:470, y:ground-260, w:100, h:18},
+        {x:640, y:ground-150, w:120, h:18},
+      ],
+      spawn: {x:30, y:ground-60},
+      collectibles: [
+        {x:120, y:ground-140, taken:false, symbol:"Au"},
+        {x:310, y:ground-220, taken:false, symbol:"C"},
+        {x:500, y:ground-290, taken:false, symbol:"He"},
+        {x:670, y:ground-180, taken:false, symbol:"Ag"},
+      ],
+      gate: {x:760, y:ground-150, w:24, h:150, opened:false},
+      hazards: [ {x:240, y:ground-20, w:60, h:20}, {x:460, y:ground-20, w:60, h:20} ],
+    };
+  }
+
+  let state = {
+    levelNum: 1,
+    level: makeLevel(1),
+    lives: 3,
+    score: 0,
+    elements: 0,
+    keys: {},
+    paused: false,
+    gameOver: false,
+  };
+
+  let player;
+  function resetPlayer(){
+    const s = state.level.spawn;
+    player = { x: s.x, y: s.y, w: 28, h: 36, vx:0, vy:0, onGround:false, color:"#7fffd4" };
+  }
+  resetPlayer();
+
+  document.addEventListener('keydown', e=>{
+    state.keys[e.code] = true;
+    if(["Space","ArrowUp","ArrowLeft","ArrowRight"].includes(e.code)) e.preventDefault();
+  });
+  document.addEventListener('keyup', e=>{ state.keys[e.code] = false; });
+
+  function bindHold(btn, code){
+    const el = document.getElementById(btn);
+    const set = v => state.keys[code] = v;
+    el.addEventListener('touchstart', e=>{e.preventDefault(); set(true);});
+    el.addEventListener('touchend', e=>{e.preventDefault(); set(false);});
+    el.addEventListener('mousedown', ()=>set(true));
+    el.addEventListener('mouseup', ()=>set(false));
+    el.addEventListener('mouseleave', ()=>set(false));
+  }
+  bindHold('btnLeft','ArrowLeft');
+  bindHold('btnRight','ArrowRight');
+  bindHold('btnJump','Space');
+
+  function rectsOverlap(a,b){
+    return a.x < b.x+b.w && a.x+a.w > b.x && a.y < b.y+b.h && a.y+a.h > b.y;
+  }
+
+  function showBanner(text, ms){
+    banner.textContent = text;
+    if(ms){
+      clearTimeout(banner._t);
+      banner._t = setTimeout(()=>{ banner.textContent=""; }, ms);
+    }
+  }
+
+  function update(){
+    if(state.paused || state.gameOver) return;
+    const lvl = state.level;
+
+    if(state.keys['ArrowLeft'] || state.keys['KeyA']) player.vx = -MOVE_SPEED;
+    else if(state.keys['ArrowRight'] || state.keys['KeyD']) player.vx = MOVE_SPEED;
+    else player.vx *= FRICTION;
+
+    if((state.keys['Space'] || state.keys['ArrowUp'] || state.keys['KeyW']) && player.onGround){
+      player.vy = JUMP_VEL;
+      player.onGround = false;
+    }
+
+    player.vy += GRAVITY;
+    player.x += player.vx;
+    player.y += player.vy;
+
+    if(player.x < 0) player.x = 0;
+    if(player.x + player.w > W) player.x = W - player.w;
+
+    player.onGround = false;
+    for(const p of lvl.platforms){
+      if(rectsOverlap(player, p)){
+        const prevBottom = player.y + player.h - player.vy;
+        if(player.vy >= 0 && prevBottom <= p.y + 1){
+          player.y = p.y - player.h;
+          player.vy = 0;
+          player.onGround = true;
+        } else if(player.vy < 0 && (player.y - player.vy) >= p.y + p.h - 1){
+          player.y = p.y + p.h;
+          player.vy = 0;
+        } else {
+          if(player.vx > 0) player.x = p.x - player.w;
+          else if(player.vx < 0) player.x = p.x + p.w;
+        }
+      }
+    }
+
+    if(player.y > H){
+      loseLife("You fell! Try again.");
+      return;
+    }
+
+    for(const hz of lvl.hazards){
+      if(rectsOverlap(player, hz)){
+        loseLife("You touched a dangerous substance!");
+        return;
+      }
+    }
+
+    for(const c of lvl.collectibles){
+      if(!c.taken && rectsOverlap(player, {x:c.x-12,y:c.y-12,w:24,h:24})){
+        c.taken = true;
+        state.score += 10;
+        state.elements += 1;
+        showBanner(`You collected element ${c.symbol}! +10 points`, 1800);
+        updateHud();
+      }
+    }
+
+    const g = lvl.gate;
+    if(!g.opened && rectsOverlap(player, g)){
+      openQuestionModal();
+    }
+  }
+
+  function loseLife(msg){
+    state.lives -= 1;
+    updateHud();
+    if(state.lives <= 0){
+      gameOver();
+    } else {
+      showBanner(msg, 2200);
+      resetPlayer();
+    }
+  }
+
+  function gameOver(){
+    state.gameOver = true;
+    panelTitle.textContent = "💀 Game Over";
+    questionEl.textContent = `You ran out of lives. Final score: ${state.score}.`;
+    choicesEl.innerHTML = "";
+    feedbackEl.textContent = "";
+    continueBtn.style.display = "inline-block";
+    continueBtn.textContent = "Retry 🔁";
+    continueBtn.onclick = restartGame;
+    overlay.classList.add('show');
+  }
+
+  function restartGame(){
+    state = { levelNum:1, level: makeLevel(1), lives:3, score:0, elements:0, keys:{}, paused:false, gameOver:false };
+    resetPlayer();
+    overlay.classList.remove('show');
+    updateHud();
+  }
+
+  function openQuestionModal(){
+    state.paused = true;
+    const bank = QUESTION_BANK[state.levelNum];
+    const q = bank[Math.floor(Math.random()*bank.length)];
+    panelTitle.textContent = "⚛️ Chemistry Question — Lab Gate";
+    questionEl.textContent = q.q;
+    choicesEl.innerHTML = "";
+    feedbackEl.textContent = "";
+    continueBtn.style.display = "none";
+
+    q.choices.forEach((choiceText, i) => {
+      const btn = document.createElement('button');
+      btn.className = 'choice-btn';
+      btn.textContent = choiceText;
+      btn.onclick = () => answerQuestion(i, q, btn);
+      choicesEl.appendChild(btn);
+    });
+    overlay.classList.add('show');
+  }
+
+  function answerQuestion(i, q, btn){
+    const buttons = Array.from(choicesEl.children);
+    buttons.forEach(b => b.onclick = null);
+    if(i === q.answer){
+      btn.classList.add('correct');
+      feedbackEl.textContent = "Correct! The lab gate opens.";
+      state.score += 20;
+      state.level.gate.opened = true;
+      continueBtn.style.display = "inline-block";
+      continueBtn.textContent = "Continue ▶";
+      continueBtn.onclick = closeModalAndProceed;
+    } else {
+      btn.classList.add('wrong');
+      buttons[q.answer].classList.add('correct');
+      feedbackEl.textContent = "Wrong answer. You lose a life.";
+      state.lives -= 1;
+      continueBtn.style.display = "inline-block";
+      continueBtn.textContent = state.lives <= 0 ? "See result" : "Retry 🔁";
+      continueBtn.onclick = () => {
+        overlay.classList.remove('show');
+        state.paused = false;
+        if(state.lives <= 0){ gameOver(); return; }
+        updateHud();
+      };
+    }
+    updateHud();
+  }
+
+  function closeModalAndProceed(){
+    overlay.classList.remove('show');
+    state.paused = false;
+    if(state.levelNum >= 3){
+      winGame();
+    } else {
+      state.levelNum += 1;
+      state.level = makeLevel(state.levelNum);
+      resetPlayer();
+      updateHud();
+      showBanner(`Level ${state.levelNum}!`, 2000);
+    }
+  }
+
+  function winGame(){
+    state.gameOver = true;
+    panelTitle.textContent = "🏆 Congratulations, Scientist!";
+    questionEl.textContent = `You completed all 3 labs. Final score: ${state.score}. Elements collected: ${state.elements}.`;
+    choicesEl.innerHTML = "";
+    feedbackEl.textContent = "";
+    continueBtn.style.display = "inline-block";
+    continueBtn.textContent = "Play again 🔁";
+    continueBtn.onclick = restartGame;
+    overlay.classList.add('show');
+  }
+
+  function updateHud(){
+    hLevel.textContent = state.levelNum;
+    hLives.textContent = Math.max(state.lives, 0);
+    hScore.textContent = state.score;
+    hElements.textContent = state.elements;
+  }
+
+  function draw(){
+    ctx.clearRect(0,0,W,H);
+
+    ctx.fillStyle = "#0e1f33";
+    ctx.fillRect(0,0,W,H);
+
+    const lvl = state.level;
+    ctx.fillStyle = "#2c6e8c";
+    for(const p of lvl.platforms){
+      ctx.fillRect(p.x, p.y, p.w, p.h);
+      ctx.fillStyle = "#36e2ff";
+      ctx.fillRect(p.x, p.y, p.w, 3);
+      ctx.fillStyle = "#2c6e8c";
+    }
+
+    ctx.fillStyle = "#d62b3f";
+    for(const hz of lvl.hazards){
+      ctx.fillRect(hz.x, hz.y, hz.w, hz.h);
+      ctx.fillStyle = "#ff7a7a";
+      ctx.fillRect(hz.x, hz.y, hz.w, 4);
+      ctx.fillStyle = "#d62b3f";
+    }
+
+    for(const c of lvl.collectibles){
+      if(c.taken) continue;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, 11, 0, Math.PI*2);
+      ctx.fillStyle = "#ffd166";
+      ctx.fill();
+      ctx.fillStyle = "#0e1f33";
+      ctx.font = "bold 11px Arial";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(c.symbol, c.x, c.y+1);
+    }
+
+    const g = lvl.gate;
+    if(!g.opened){
+      ctx.fillStyle = "#7fffd4";
+      ctx.shadowColor = "#7fffd4";
+      ctx.shadowBlur = 12;
+      ctx.fillRect(g.x, g.y, g.w, g.h);
+      ctx.shadowBlur = 0;
+    }
+
+    ctx.fillStyle = player.color;
+    ctx.fillRect(player.x, player.y, player.w, player.h);
+    ctx.fillStyle = "#0e1f33";
+    ctx.fillRect(player.x+6, player.y+8, 5, 5);
+    ctx.fillRect(player.x+player.w-11, player.y+8, 5, 5);
+  }
+
+  function loop(){
+    update();
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  updateHud();
+  loop();
+})();
+</script>
+</body>
+</html>
